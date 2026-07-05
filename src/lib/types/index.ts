@@ -17,22 +17,13 @@ export interface Match {
 	groupStage: boolean;
 }
 
-export interface Prediction {
-	probWinA: number;
-	probDraw: number;
-	probWinB: number;
-	likelyScore: [number, number];
-}
-
 export interface Standing {
-	team: Team;
-	played: number;
+	team_id: string;
 	won: number;
 	drawn: number;
 	lost: number;
-	goalsFor: number;
-	goalsAgainst: number;
-	goalDifference: number;
+	goals_for: number;
+	goals_against: number;
 	points: number;
-	advancementPct: number;
+	advancement_pct: number;
 }

@@ -1,4 +1,11 @@
 import type { Action } from 'svelte/action';
+import { writable } from 'svelte/store';
+
+export const dragSourceGroupId = writable<string | null>(null);
+
+export function clearDragSourceGroupId() {
+	dragSourceGroupId.set(null);
+}
 
 export const draggable: Action<HTMLElement, string> = (node, data) => {
 	node.draggable = true;
@@ -8,9 +15,22 @@ export const draggable: Action<HTMLElement, string> = (node, data) => {
 		if (!e.dataTransfer) return;
 		e.dataTransfer.setData('application/json', data);
 		e.dataTransfer.effectAllowed = 'move';
+		try {
+			const parsed = JSON.parse(data);
+			if (parsed.groupId) {
+				dragSourceGroupId.set(parsed.groupId);
+			}
+		} catch {
+			console.warn('Failed to parse drag data as JSON:', data);
+		}
+	}
+
+	function handleDragEnd() {
+		clearDragSourceGroupId();
 	}
 
 	node.addEventListener('dragstart', handleDragStart);
+	node.addEventListener('dragend', handleDragEnd);
 
 	return {
 		update(newData) {
@@ -18,12 +38,15 @@ export const draggable: Action<HTMLElement, string> = (node, data) => {
 		},
 		destroy() {
 			node.removeEventListener('dragstart', handleDragStart);
+			node.removeEventListener('dragend', handleDragEnd);
 		}
 	};
 };
 
 interface DropzoneOptions {
 	onDrop: (data: string, e: DragEvent) => void;
+	onDragOver?: (e: DragEvent) => void;
+	onDragLeave?: (e: DragEvent) => void;
 }
 
 export const dropzone: Action<HTMLElement, DropzoneOptions> = (node, options) => {
@@ -31,6 +54,7 @@ export const dropzone: Action<HTMLElement, DropzoneOptions> = (node, options) =>
 		e.preventDefault();
 		if (!e.dataTransfer) return;
 		e.dataTransfer.dropEffect = 'move';
+		options.onDragOver?.(e);
 	}
 
 	function handleDragEnter(e: DragEvent) {
@@ -41,14 +65,19 @@ export const dropzone: Action<HTMLElement, DropzoneOptions> = (node, options) =>
 	function handleDragLeave(e: DragEvent) {
 		if (e.relatedTarget instanceof HTMLElement && node.contains(e.relatedTarget)) return;
 		node.classList.remove('droppable');
+		options.onDragLeave?.(e);
 	}
 
 	function handleDrop(e: DragEvent) {
 		e.preventDefault();
 		node.classList.remove('droppable');
-		if (!e.dataTransfer) return;
-		const data = e.dataTransfer.getData('application/json');
-		options.onDrop(data, e);
+		try {
+			if (!e.dataTransfer) return;
+			const data = e.dataTransfer.getData('application/json');
+			options.onDrop(data, e);
+		} finally {
+			clearDragSourceGroupId();
+		}
 	}
 
 	node.addEventListener('dragover', handleDragOver);

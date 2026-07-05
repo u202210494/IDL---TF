@@ -8,9 +8,9 @@
 
 	onMount(async () => {
 		try {
-			await groupStore.predictAllGroupMatches();
+			await groupStore.simulateAllGroups();
 		} catch (e) {
-			console.error('Failed to load predictions', e);
+			console.error('Failed to load simulations', e);
 			error = 'Failed to load predictions. Please try again.';
 		} finally {
 			loading = false;
