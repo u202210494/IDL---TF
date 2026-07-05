@@ -11,7 +11,7 @@ export const TEAMS: Team[] = [
 	{ id: 'CAN', name: 'Canada', group: 'B', fifaRanking: 30 },
 	{ id: 'BIH', name: 'Bosnia and Herzegovina', group: 'B', fifaRanking: 64 },
 	{ id: 'QAT', name: 'Qatar', group: 'B', fifaRanking: 56 },
-	{ id: 'CHE', name: 'Switzerland', group: 'B', fifaRanking: 19 },
+	{ id: 'SUI', name: 'Switzerland', group: 'B', fifaRanking: 19 },
 
 	// Group C
 	{ id: 'BRA', name: 'Brazil', group: 'C', fifaRanking: 5 },
