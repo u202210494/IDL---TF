@@ -1,13 +1,118 @@
+import type { BracketMatch, BracketSimulation, ForcedResults } from '$lib/types';
+
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 export const USE_MOCK = true;
 
 export class ApiError extends Error {
 	status: number;
-	constructor(message: string, status: number) {
+	detail?: string;
+	constructor(message: string, status: number, detail?: string) {
 		super(message);
 		this.name = 'ApiError';
 		this.status = status;
+		this.detail = detail;
 	}
+}
+
+function hashCode(s: string): number {
+	let h = 0;
+	for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+	return Math.abs(h);
+}
+
+// Mock uses simplified R32 seeding; real FastAPI backend should implement true FIFA cross-over rules.
+function simulateBracket(body?: string): BracketSimulation {
+	const empty: BracketSimulation = {
+		round_of_32: [],
+		round_of_16: [],
+		quarterfinals: [],
+		semifinals: [],
+		final: null
+	};
+	const req = body ? JSON.parse(body) : {};
+	const groups: Record<string, string[]> = req.groups ?? {};
+	const forced: ForcedResults = req.forced_results ?? {};
+
+	// Edge case: need 12 groups, each with >=3 teams.
+	const groupKeys = Object.keys(groups).sort();
+	if (groupKeys.length < 12) return empty;
+	for (const k of groupKeys) {
+		if (!groups[k] || groups[k].length < 3) return empty;
+	}
+	const winners = groupKeys.map((k) => groups[k][0]);
+	const runnersUp = groupKeys.map((k) => groups[k][1]);
+	const thirdPlaces = groupKeys.map((k) => groups[k][2]).slice(0, 8); // A-H
+
+	// R32 pairings (16 matches) per spec.
+	const r32Pairs: [string, string][] = [];
+	for (let i = 0; i < 6; i++) r32Pairs.push([winners[i], thirdPlaces[i]]);
+	for (let i = 0; i < 6; i++) r32Pairs.push([runnersUp[i], runnersUp[i + 6]]);
+	for (const i of [6, 8, 10]) r32Pairs.push([winners[i], winners[i + 1]]);
+	r32Pairs.push([thirdPlaces[6], thirdPlaces[7]]);
+
+	const matchKey = (a: string, b: string) => [a, b].sort().join('-');
+
+	const buildMatch = (id: string, teamA: string, teamB: string): BracketMatch => {
+		const probA = +((hashCode(teamA + teamB) % 1000) / 1000).toFixed(3);
+		const probB = +(1 - probA).toFixed(3);
+		const key = matchKey(teamA, teamB);
+		const f = forced[key];
+
+		let likelyScore: [number, number];
+		let winner: string | null;
+		let isForced: boolean;
+
+		if (f) {
+			isForced = true;
+			winner = f.winner;
+			// forced.score is [winner_goals, loser_goals] per API contract.
+			likelyScore = f.winner === teamA ? [f.score[0], f.score[1]] : [f.score[1], f.score[0]];
+		} else {
+			isForced = false;
+			let scoreA = hashCode(teamA + 'score') % 5;
+			const scoreB = hashCode(teamB + 'score') % 5;
+			if (scoreA === scoreB) scoreA = (scoreA + 1) % 5;
+			likelyScore = [scoreA, scoreB];
+			winner = scoreA > scoreB ? teamA : teamB;
+		}
+
+		return {
+			match_id: id,
+			team_a: teamA,
+			team_b: teamB,
+			prob_a: probA,
+			prob_b: probB,
+			likely_score: likelyScore,
+			winner,
+			forced: isForced
+		};
+	};
+
+	const runRound = (prefix: string, pairs: [string, string][]): BracketMatch[] =>
+		pairs.map((p, i) => buildMatch(`${prefix}-${i + 1}`, p[0], p[1]));
+
+	const winnersOf = (ms: BracketMatch[]): string[] => ms.map((m) => m.winner as string);
+
+	const pairPool = (ws: string[]): [string, string][] => {
+		const out: [string, string][] = [];
+		for (let i = 0; i < ws.length; i += 2) out.push([ws[i], ws[i + 1]]);
+		return out;
+	};
+
+	const r32 = runRound('R32', r32Pairs);
+	const r16 = runRound('R16', pairPool(winnersOf(r32)));
+	const qf = runRound('QF', pairPool(winnersOf(r16)));
+	const sf = runRound('SF', pairPool(winnersOf(qf)));
+	const sfWinners = winnersOf(sf);
+	const finalMatch = sfWinners.length === 2 ? buildMatch('F-1', sfWinners[0], sfWinners[1]) : null;
+
+	return {
+		round_of_32: r32,
+		round_of_16: r16,
+		quarterfinals: qf,
+		semifinals: sf,
+		final: finalMatch
+	};
 }
 
 function mockResponse<T>(path: string, body?: string): T {
@@ -78,6 +183,10 @@ function mockResponse<T>(path: string, body?: string): T {
 		} as T;
 	}
 
+	if (path === '/simulate-bracket') {
+		return simulateBracket(body) as T;
+	}
+
 	console.warn(`mockResponse: no mock for "${path}"`);
 	return {} as T;
 }
@@ -90,6 +199,18 @@ export async function apiClient<T>(path: string, options?: RequestInit): Promise
 		...options,
 		headers: { 'Content-Type': 'application/json', ...options?.headers }
 	});
-	if (!res.ok) throw new ApiError(res.statusText, res.status);
+	if (!res.ok) {
+		// Best-effort parse of {error, detail} per API_CONTRACT.md. Falls back to statusText.
+		let message = res.statusText;
+		let detail: string | undefined;
+		try {
+			const err = (await res.json()) as { error?: string; detail?: string };
+			if (err.error) message = err.error;
+			if (err.detail) detail = err.detail;
+		} catch {
+			// not JSON or empty; keep statusText
+		}
+		throw new ApiError(message, res.status, detail);
+	}
 	return res.json() as Promise<T>;
 }

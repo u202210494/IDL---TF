@@ -10,13 +10,6 @@ export interface Group {
 	teams: Team[];
 }
 
-export interface Match {
-	id: string;
-	teamA: string;
-	teamB: string;
-	groupStage: boolean;
-}
-
 export interface Standing {
 	team_id: string;
 	won: number;
@@ -25,5 +18,32 @@ export interface Standing {
 	goals_for: number;
 	goals_against: number;
 	points: number;
+	// advancement_pct is a 0-1 fraction per API_CONTRACT.md:116. UI multiplies by 100.
 	advancement_pct: number;
 }
+
+export interface BracketMatch {
+	match_id: string;
+	team_a: string;
+	team_b: string;
+	prob_a: number;
+	prob_b: number;
+	likely_score: [number, number];
+	winner: string | null;
+	forced: boolean;
+}
+
+export interface BracketSimulation {
+	round_of_32: BracketMatch[];
+	round_of_16: BracketMatch[];
+	quarterfinals: BracketMatch[];
+	semifinals: BracketMatch[];
+	final: BracketMatch | null;
+}
+
+export interface ForcedResultEntry {
+	winner: string;
+	score: [number, number];
+}
+
+export type ForcedResults = Record<string, ForcedResultEntry>;

@@ -1,6 +1,6 @@
 import type { Group, Standing } from '$lib/types';
 import { TEAMS, GROUPS } from '$lib/data/teams';
-import { apiClient } from '$lib/api/client';
+import { apiClient, ApiError } from '$lib/api/client';
 import { SvelteMap } from 'svelte/reactivity';
 
 function buildGroups(): Group[] {
@@ -13,6 +13,9 @@ function buildGroups(): Group[] {
 class GroupStore {
 	groups = $state<Group[]>(buildGroups());
 	standings = $state(new SvelteMap<string, Standing[]>());
+	// per-group error + simulating flag, SvelteMap for reactivity on key set/delete.
+	errors = $state(new SvelteMap<string, string>());
+	simulating = $state(new SvelteMap<string, boolean>());
 
 	async swapTeams(fromGroupId: string, fromIdx: number, toGroupId: string, toIdx: number) {
 		const fromGroup = this.groups.find((g) => g.id === fromGroupId);
@@ -29,7 +32,7 @@ class GroupStore {
 		if (fromGroupId === toGroupId) {
 			await this.simulateGroup(fromGroupId);
 		} else {
-			await Promise.all([this.simulateGroup(fromGroupId), this.simulateGroup(toGroupId)]);
+			await Promise.allSettled([this.simulateGroup(fromGroupId), this.simulateGroup(toGroupId)]);
 		}
 	}
 
@@ -37,13 +40,23 @@ class GroupStore {
 		const group = this.groups.find((g) => g.id === groupId);
 		if (!group) return;
 
-		const result = await apiClient<{ standings: Standing[] }>('/simulate-group', {
-			method: 'POST',
-			body: JSON.stringify({ teams: group.teams.map((t) => t.id) })
-		});
-
-		this.standings.set(groupId, result.standings);
-		this.resortGroupByStandings(groupId);
+		this.simulating.set(groupId, true);
+		this.errors.delete(groupId);
+		try {
+			const result = await apiClient<{ standings: Standing[] }>('/simulate-group', {
+				method: 'POST',
+				body: JSON.stringify({ teams: group.teams.map((t) => t.id) })
+			});
+			this.standings.set(groupId, result.standings);
+			this.resortGroupByStandings(groupId);
+		} catch (e) {
+			let msg = 'Failed to simulate group';
+			if (e instanceof ApiError) msg = e.detail ? `${e.message}: ${e.detail}` : e.message;
+			else if (e instanceof Error) msg = e.message;
+			this.errors.set(groupId, msg);
+		} finally {
+			this.simulating.delete(groupId);
+		}
 	}
 
 	resortGroupByStandings(groupId: string): void {
@@ -76,11 +89,23 @@ class GroupStore {
 	}
 
 	async simulateAllGroups(): Promise<void> {
-		await Promise.all(this.groups.map((g) => this.simulateGroup(g.id)));
+		await Promise.allSettled(this.groups.map((g) => this.simulateGroup(g.id)));
 	}
 
 	getStandings(groupId: string): Standing[] {
 		return this.standings.get(groupId) ?? [];
+	}
+
+	getError(groupId: string): string | null {
+		return this.errors.get(groupId) ?? null;
+	}
+
+	isSimulating(groupId: string): boolean {
+		return this.simulating.get(groupId) ?? false;
+	}
+
+	async retry(groupId: string): Promise<void> {
+		await this.simulateGroup(groupId);
 	}
 }
 

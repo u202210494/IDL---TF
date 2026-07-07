@@ -4,23 +4,14 @@
 	import GroupGrid from '$lib/components/groups/GroupGrid.svelte';
 
 	let loading = $state(true);
-	let error = $state<string | null>(null);
 
 	onMount(async () => {
-		try {
-			await groupStore.simulateAllGroups();
-		} catch (e) {
-			console.error('Failed to load simulations', e);
-			error = 'Failed to load predictions. Please try again.';
-		} finally {
-			loading = false;
-		}
+		await groupStore.simulateAllGroups();
+		loading = false;
 	});
 </script>
 
-{#if error}
-	<p class="px-gutter text-red-600">{error}</p>
-{:else if loading}
+{#if loading}
 	<p class="px-gutter text-on-surface-variant">Loading predictions...</p>
 {:else}
 	<GroupGrid />
