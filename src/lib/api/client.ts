@@ -6,10 +6,14 @@ import type {
 } from '$lib/types';
 import { TEAMS } from '$lib/data/teams';
 
-const API_BASE = import.meta.env.VITE_API_URL ?? '';
-// auto-flip to real API when VITE_API_URL is set; mock when absent.
-// In dev: create a .env.local with VITE_API_URL=http://localhost:8000 to use the real backend.
-export const USE_MOCK = !API_BASE;
+// VITE_API_URL is the absolute upstream URL (e.g. https://...trycloudflare.com).
+// We don't fetch it directly from the browser: cross-origin + backend lacks CORS.
+// Instead the catch-all at src/routes/api/[...path]/+server.ts proxies same-origin
+// /api/* calls to ${VITE_API_URL}/* server-side. So the client always calls /api/*.
+// USE_MOCK flips: VITE_API_URL unset -> mock (no proxy, no backend); set -> real.
+const UPSTREAM = import.meta.env.VITE_API_URL ?? '';
+const API_BASE = UPSTREAM ? '/api' : '';
+export const USE_MOCK = !UPSTREAM;
 
 export class ApiError extends Error {
 	status: number;
