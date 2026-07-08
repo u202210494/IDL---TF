@@ -47,3 +47,15 @@ export interface ForcedResultEntry {
 }
 
 export type ForcedResults = Record<string, ForcedResultEntry>;
+
+export interface Champion {
+	team_id: string;
+	team_name: string;
+	// win_probability is 0-1 fraction per API_CONTRACT.md:411. UI multiplies by 100.
+	win_probability: number;
+	historical_titles: number;
+}
+
+export interface ChampionSimulation {
+	champions: Champion[];
+}

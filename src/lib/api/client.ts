@@ -1,7 +1,15 @@
-import type { BracketMatch, BracketSimulation, ForcedResults } from '$lib/types';
+import type {
+	BracketMatch,
+	BracketSimulation,
+	ChampionSimulation,
+	ForcedResults
+} from '$lib/types';
+import { TEAMS } from '$lib/data/teams';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
-export const USE_MOCK = true;
+// auto-flip to real API when VITE_API_URL is set; mock when absent.
+// In dev: create a .env.local with VITE_API_URL=http://localhost:8000 to use the real backend.
+export const USE_MOCK = !API_BASE;
 
 export class ApiError extends Error {
 	status: number;
@@ -115,6 +123,47 @@ function simulateBracket(body?: string): BracketSimulation {
 	};
 }
 
+// Historical World Cup titles hardcoded per API_CONTRACT.md:430-439. Italy (4) is excluded
+// because Italy did not qualify for the 48-team 2026 World Cup pool used by the frontend.
+const HISTORICAL_TITLES: Record<string, number> = {
+	BRA: 5,
+	GER: 4,
+	ARG: 3,
+	FRA: 2,
+	URU: 2,
+	ENG: 1,
+	ESP: 1
+};
+
+// Mock: deterministic top-10 driven by group composition. Backend runs N sims weighted by the model.
+function simulateChampions(body?: string): ChampionSimulation {
+	const empty: ChampionSimulation = { champions: [] };
+	const req = body ? JSON.parse(body) : {};
+	const groups: Record<string, string[]> = req.groups ?? {};
+	const allTeams = Object.values(groups).flat();
+	if (allTeams.length < 48) return empty;
+
+	// deterministic mock. Lower FIFA ranking → higher win prob, with hashCode jitter
+	// per group composition so swapping teams visibly changes the top 10.
+	// Backend will overwrite this with real simulations per API_CONTRACT.md:418-426.
+	const seed = hashCode(allTeams.sort().join(','));
+	const ranked = TEAMS.map((t) => ({
+		team_id: t.id,
+		team_name: t.name,
+		win_probability: Math.max(
+			0.001,
+			0.25 - t.fifaRanking * 0.0025 + (hashCode(t.id + seed) % 100) / 1000
+		),
+		historical_titles: HISTORICAL_TITLES[t.id] ?? 0
+	}))
+		.sort((a, b) => b.win_probability - a.win_probability)
+		.slice(0, 10);
+	// Normalize so the top 10 sums to ~1.0
+	const sum = ranked.reduce((s, r) => s + r.win_probability, 0);
+	ranked.forEach((r) => (r.win_probability = +(r.win_probability / sum).toFixed(3)));
+	return { champions: ranked };
+}
+
 function mockResponse<T>(path: string, body?: string): T {
 	if (path === '/predict-match') {
 		const r = () => Math.random();
@@ -185,6 +234,10 @@ function mockResponse<T>(path: string, body?: string): T {
 
 	if (path === '/simulate-bracket') {
 		return simulateBracket(body) as T;
+	}
+
+	if (path === '/simulate-champions') {
+		return simulateChampions(body) as T;
 	}
 
 	console.warn(`mockResponse: no mock for "${path}"`);
