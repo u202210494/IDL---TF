@@ -36,5 +36,8 @@
 	},
 	"dependencies": {
 		"@lucide/svelte": "1.21.0"
+	},
+	"pnpm": {
+		"onlyBuiltDependencies": ["@tailwindcss/oxide", "esbuild"]
 	}
 }
